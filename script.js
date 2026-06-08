@@ -10,13 +10,13 @@ const db = getDatabase(app);
 
 let localOrders = {};
 let localProducts = {};
-let editProductId = null; // কোন প্রোডাক্টটি এডিট হচ্ছে তা ট্র্যাক করার জন্য ভেরিয়েবল
+let editProductId = null; 
 
 // ==========================================
 // ১. প্রোডাক্ট ম্যানেজমেন্ট লজিক
 // ==========================================
 
-// ডাটাবেজ থেকে রিয়েল-টাইমে প্রোডাক্ট ডাটা আনা
+// রিয়েল-টাইমে ডাটাবেজ থেকে প্রোডাক্ট লোড করা
 onValue(ref(db, 'products'), (snapshot) => {
     localProducts = snapshot.val() || {};
     renderAdminProducts();
@@ -28,7 +28,7 @@ const imgPreview = document.getElementById('img-preview');
 const formSubmitBtn = document.querySelector('#product-form button[type="submit"]');
 let base64Image = "";
 
-// ইমেজ আপলোড ও প্রিভিউ হ্যান্ডলার
+// ইমেজকে Base64 ফরম্যাটে কনভার্ট করার ইভেন্ট
 imageInput.addEventListener('change', (e) => {
     const file = e.target.files[0];
     if (file) {
@@ -42,34 +42,35 @@ imageInput.addEventListener('change', (e) => {
     }
 });
 
-// প্রোডাক্ট ফর্ম সাবমিট (অ্যাড এবং এডিট/আপডেট উভয় কাজের জন্য)
+// ফর্ম সাবমিট (অ্যাড অথবা আপডেট প্রোডাক্ট)
 document.getElementById('product-form').addEventListener('submit', (e) => {
     e.preventDefault();
     const pName = document.getElementById('p-name').value;
     const pCategory = document.getElementById('p-category').value;
-    const pPrice = document.getElementById('p-price').value;
+    const pPrice = Number(document.getElementById('p-price').value);
+    const pDiscount = Number(document.getElementById('p-discount').value) || 0; // ডিসকাউন্ট ভ্যালু রিড
     const pDesc = document.getElementById('p-desc').value;
 
     const productData = {
         name: pName,
         category: pCategory,
         price: pPrice,
+        discount: pDiscount, // ডাটাবেজে স্টোর হচ্ছে
         description: pDesc
     };
 
-    // যদি নতুন ইমেজ সিলেক্ট করা থাকে তবেই তা অবজেক্টে যুক্ত হবে
     if (base64Image) {
         productData.image = base64Image;
     }
 
     if (editProductId) {
-        // --- প্রোডাক্ট আপডেট/এডিট লজিক ---
+        // আপডেট মোড
         update(ref(db, `products/${editProductId}`), productData).then(() => {
             alert("Product Updated Successfully!");
             resetProductForm();
         });
     } else {
-        // --- নতুন প্রোডাক্ট তৈরি করার লজিক ---
+        // নতুন প্রোডাক্ট যোগ করা
         if (!base64Image) {
             alert("অনুগ্রহ করে একটি প্রোডাক্ট ইমেজ আপলোড করুন!");
             return;
@@ -81,16 +82,17 @@ document.getElementById('product-form').addEventListener('submit', (e) => {
     }
 });
 
-// ফর্ম রিসেট করার ফাংশন (এডিট মোড থেকে নরমাল মোডে ফেরার জন্য)
+// ফর্ম রিসেট করা
 function resetProductForm() {
     document.getElementById('product-form').reset();
     imgPreviewContainer.classList.add('hidden');
     base64Image = "";
     editProductId = null;
     if (formSubmitBtn) formSubmitBtn.innerText = "Add Product";
+    document.getElementById('form-title').innerText = "Add New Product";
 }
 
-// অ্যাডমিন প্যানেলে প্রোডাক্ট টেবিল রেন্ডার করা
+// অ্যাডমিন প্যানেলে ইনভেন্টরি প্রোডাক্ট টেবিল রেন্ডারিং
 function renderAdminProducts() {
     const tables = {
         "Nail Tools": document.getElementById('tools-table-body'),
@@ -99,52 +101,67 @@ function renderAdminProducts() {
         "Nail Brush": document.getElementById('brush-table-body') 
     };
 
-    // সব টেবিল প্রথমে খালি করা
     Object.values(tables).forEach(t => { if(t) t.innerHTML = ''; });
 
-    // ডাটা লুপ করে স্ব-স্ব ক্যাটাগরির টেবিলে ডাটা পুশ করা
     Object.keys(localProducts).forEach((key) => {
         const p = localProducts[key];
         const targetTable = tables[p.category];
 
         if (targetTable) {
+            const discountPercent = p.discount || 0;
+            // ডিসকাউন্টেড প্রাইস ক্যালকুলেশন
+            const finalPrice = discountPercent > 0 ? Math.round(p.price - (p.price * discountPercent / 100)) : p.price;
+
             const tr = document.createElement('tr');
-            tr.className = "border-b text-sm hover:bg-gray-50 flex items-center justify-between p-2";
+            tr.className = "border-b text-sm hover:bg-gray-50 flex items-center justify-between p-2 w-full";
             tr.innerHTML = `
-                <td class="p-2 w-16"><img src="${p.image || ''}" class="w-12 h-12 object-cover rounded"></td>
-                <td class="p-2 flex-1 font-bold text-gray-800">${p.name}</td>
-                <td class="p-2 text-indigo-600 font-bold">৳${p.price}</td>
-                <td class="p-2 flex gap-1">
-                    <button class="edit-p-btn bg-indigo-600 text-white px-2 py-1 rounded text-xs hover:bg-indigo-700 transition" data-id="${key}">Edit</button>
-                    <button class="delete-p-btn bg-red-500 text-white px-2 py-1 rounded text-xs hover:bg-red-600 transition" data-id="${key}">Delete</button>
-                </td>
+                <div class="flex items-center gap-3 flex-1">
+                    <img src="${p.image || ''}" class="w-12 h-12 object-cover rounded">
+                    <div>
+                        <p class="font-bold text-gray-800">${p.name}</p>
+                        <p class="text-xs text-gray-400">Category: ${p.category}</p>
+                    </div>
+                </div>
+                <div class="flex items-center gap-4">
+                    <div class="text-right">
+                        ${discountPercent > 0 ? `
+                            <p class="text-xs text-red-500 line-through">৳${p.price}</p>
+                            <p class="text-green-600 font-bold">৳${finalPrice} <span class="text-[10px] bg-green-100 px-1 rounded">${discountPercent}% OFF</span></p>
+                        ` : `
+                            <p class="text-indigo-600 font-bold">৳${p.price}</p>
+                        `}
+                    </div>
+                    <div class="flex gap-1">
+                        <button class="edit-p-btn bg-indigo-600 text-white px-2.5 py-1 rounded text-xs hover:bg-indigo-700 transition" data-id="${key}">Edit</button>
+                        <button class="delete-p-btn bg-red-500 text-white px-2.5 py-1 rounded text-xs hover:bg-red-600 transition" data-id="${key}">Delete</button>
+                    </div>
+                </div>
             `;
 
-            // এডিট বাটন ক্লিক ইভেন্ট
+            // এডিট বাটন ইভেন্ট লিসেনার
             tr.querySelector('.edit-p-btn').addEventListener('click', (e) => {
                 const prodId = e.target.getAttribute('data-id');
                 const prodData = localProducts[prodId];
                 
-                editProductId = prodId; // গ্লোবাল আইডিতে সেট করা হলো
-                
-                // ফর্মে পুরাতন ডাটাগুলো লোড করা
+                editProductId = prodId;
+                document.getElementById('form-title').innerText = "Edit Product Details";
                 document.getElementById('p-name').value = prodData.name || '';
                 document.getElementById('p-category').value = prodData.category || '';
                 document.getElementById('p-price').value = prodData.price || '';
+                document.getElementById('p-discount').value = prodData.discount || 0;
                 document.getElementById('p-desc').value = prodData.description || '';
                 
                 if (prodData.image) {
                     imgPreview.src = prodData.image;
                     imgPreviewContainer.classList.remove('hidden');
-                    base64Image = ""; // যতক্ষণ না নতুন ইমেজ সিলেক্ট করা হচ্ছে পুরাতন ইমেজটাই থাকবে
+                    base64Image = ""; 
                 }
                 
                 if (formSubmitBtn) formSubmitBtn.innerText = "Update Product";
-                // স্ক্রল করে ফর্মের কাছে নিয়ে যাওয়ার জন্য (ইউজার ফ্রেন্ডলি করার উদ্দেশ্যে)
-                document.getElementById('product-form').scrollIntoView({ behavior: 'smooth' });
+                document.getElementById('product-section').scrollIntoView({ behavior: 'smooth' });
             });
 
-            // ডিলিট বাটন ক্লিক ইভেন্ট
+            // ডিলিট বাটন ইভেন্ট লিসেনার
             tr.querySelector('.delete-p-btn').addEventListener('click', (e) => {
                 const prodId = e.target.getAttribute('data-id');
                 if (confirm("Are you sure you want to delete this product?")) {
@@ -161,14 +178,11 @@ function renderAdminProducts() {
 // ==========================================
 // ২. লাইভ অর্ডার ও স্ট্যাটাস আপডেট লজিক
 // ==========================================
-
-// ডাটাবেজ থেকে রিয়েল-টাইমে অর্ডার ডাটা আনা
 onValue(ref(db, 'orders'), (snapshot) => {
     localOrders = snapshot.val() || {};
     renderAdminOrders();
 });
 
-// অর্ডার টেবিল রেন্ডার করা
 function renderAdminOrders() {
     const list = document.getElementById('admin-order-list');
     if (!list) return;
@@ -204,7 +218,6 @@ function renderAdminOrders() {
             </td>
         `;
         
-        // স্ট্যাটাস ড্রপডাউন চেঞ্জ ইভেন্ট
         tr.querySelector('.status-select').addEventListener('change', (e) => {
             update(ref(db, `orders/${key}`), { status: e.target.value })
             .then(() => alert(`অর্ডার #${order.id} এর স্ট্যাটাস সফলভাবে আপডেট করা হয়েছে!`));
